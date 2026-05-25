@@ -1,0 +1,382 @@
+
+#cloud-config
+# ============================================================
+# autoinstall.yaml — Migración de entorno Juan
+# Sistema origen: Ubuntu 22.04.5 LTS (juan-Aspire-A515-57)
+# Generado: 2026-03-21
+# ============================================================
+
+autoinstall:
+  version: 1
+
+  locale: es_ES.UTF-8
+  keyboard:
+    layout: es
+
+  identity:
+    hostname: juan-PC
+    username: juan
+    # Genera el hash con: echo 'TU_PASSWORD' | openssl passwd -6 -stdin
+    password: "$6$CAMBIA_ESTE_HASH$XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+
+  ssh:
+    install-server: false
+
+  storage:
+    layout:
+      name: lvm
+
+  packages:
+    # Herramientas base
+    - curl
+    - wget
+    - git
+    - unzip
+    - zip
+    - p7zip-full
+    - build-essential
+    - software-properties-common
+    - apt-transport-https
+    - gnupg
+    - ca-certificates
+    - openssl
+    - xclip
+    - imagemagick
+    - nmap
+    - zsh
+    # Servidor web y PHP base
+    - apache2
+    - libapache2-mod-php
+    # MySQL
+    - mysql-server
+    # phpMyAdmin
+    - phpmyadmin
+    # Node.js (se instalará la v20 vía script)
+    # Composer (se instalará vía script)
+    # Apps de escritorio
+    - filezilla
+    - gparted
+    - gnome-tweaks
+    - shutter
+    - kazam
+    - sakura
+    - wireshark-qt
+    - flatpak
+    - xclip
+    # Soporte idiomas
+    - language-pack-es
+    - language-pack-es-base
+    - language-pack-gnome-es
+    - language-pack-gnome-es-base
+    - hyphen-es
+    - mythes-es
+    - libreoffice-l10n-es
+    - libreoffice-help-es
+    # Otros
+    - clamav
+    - ngrok
+
+  late-commands:
+    # ─────────────────────────────────────────────
+    # 1. SUBIR SCRIPT PRINCIPAL Y EJECUTARLO
+    # ─────────────────────────────────────────────
+    - |
+      cat > /target/root/setup.sh << 'SETUP_EOF'
+      #!/bin/bash
+      set -e
+      exec > >(tee -a /var/log/setup.log) 2>&1
+      export DEBIAN_FRONTEND=noninteractive
+      USERNAME="juan"
+      HOME_DIR="/home/$USERNAME"
+
+      echo "=============================="
+      echo " SETUP ENTORNO DE DESARROLLO "
+      echo "=============================="
+
+      # ─────────────────────────────────────────
+      # 2. PPAs y repositorios externos
+      # ─────────────────────────────────────────
+
+      # PPA de Ondrej para múltiples versiones de PHP
+      add-apt-repository -y ppa:ondrej/php
+      add-apt-repository -y ppa:ondrej/apache2
+
+      # Node.js v20 (nodesource)
+      curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+
+      # Symfony CLI
+      curl -1sLf 'https://dl.cloudsmith.io/public/symfony/stable/setup.deb.sh' | bash
+
+      # VS Code
+      wget -qO- https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor > /etc/apt/trusted.gpg.d/microsoft.gpg
+      echo "deb [arch=amd64] https://packages.microsoft.com/repos/code stable main" > /etc/apt/sources.list.d/vscode.list
+
+      # Opera
+      wget -qO- https://deb.opera.com/archive.key | gpg --dearmor > /etc/apt/trusted.gpg.d/opera.gpg
+      echo "deb [arch=amd64] https://deb.opera.com/opera-stable/ stable non-free" > /etc/apt/sources.list.d/opera.list
+
+      # AnyDesk
+      wget -qO- https://keys.anydesk.com/repos/DEB-GPG-KEY | gpg --dearmor > /etc/apt/trusted.gpg.d/anydesk.gpg
+      echo "deb [arch=amd64] http://deb.anydesk.com/ all main" > /etc/apt/sources.list.d/anydesk-stable.list
+
+      # DBeaver CE
+      wget -qO- https://dbeaver.io/debs/dbeaver.gpg.key | gpg --dearmor > /etc/apt/trusted.gpg.d/dbeaver.gpg
+      echo "deb [arch=amd64] https://dbeaver.io/debs/dbeaver-ce /" > /etc/apt/sources.list.d/dbeaver.list
+
+      apt-get update -y
+
+      # ─────────────────────────────────────────
+      # 3. NODE.JS v20
+      # ─────────────────────────────────────────
+      apt-get install -y nodejs
+      echo "Node: $(node --version) | npm: $(npm --version)"
+
+      # ─────────────────────────────────────────
+      # 4. APPS DE ESCRITORIO (repositorios externos)
+      # ─────────────────────────────────────────
+      apt-get install -y code opera-stable anydesk dbeaver-ce symfony-cli
+
+      # GitKraken (descarga deb)
+      GITKRAKEN_DEB="/tmp/gitkraken.deb"
+      wget -qO "$GITKRAKEN_DEB" "https://release.gitkraken.com/linux/gitkraken-amd64.deb"
+      dpkg -i "$GITKRAKEN_DEB" || apt-get install -f -y
+      rm -f "$GITKRAKEN_DEB"
+
+      # FortiClient (si tienes el .deb disponible, ponlo en /tmp antes de ejecutar)
+      # dpkg -i /tmp/forticlient.deb || apt-get install -f -y
+
+      # ─────────────────────────────────────────
+      # 5. PHP — VERSIONES 7.4 a 8.5
+      # ─────────────────────────────────────────
+
+      PHP_VERSIONS=("7.4" "8.1" "8.2" "8.3" "8.4" "8.5")
+
+      for VER in "${PHP_VERSIONS[@]}"; do
+        echo "--- Instalando PHP $VER ---"
+        apt-get install -y \
+          php${VER} \
+          php${VER}-cli \
+          php${VER}-fpm \
+          php${VER}-common \
+          php${VER}-mysql \
+          php${VER}-curl \
+          php${VER}-gd \
+          php${VER}-mbstring \
+          php${VER}-xml \
+          php${VER}-zip \
+          php${VER}-bcmath \
+          php${VER}-soap \
+          php${VER}-intl \
+          php${VER}-opcache \
+          php${VER}-readline 2>/dev/null || true
+      done
+
+      # Extensiones extra por versión (solo las que existen)
+      apt-get install -y php7.4-imagick php7.4-json php7.4-sqlite3 php7.4-xmlrpc 2>/dev/null || true
+      apt-get install -y php8.1-imagick php8.1-mailparse php8.1-sqlite3 php8.1-dev 2>/dev/null || true
+      apt-get install -y php8.2-imagick php8.2-mailparse php8.2-sqlite3 php8.2-bz2 php8.2-mcrypt 2>/dev/null || true
+      apt-get install -y php8.3-pgsql php8.3-sqlite3 2>/dev/null || true
+      apt-get install -y php8.4-pgsql php8.4-sqlite3 2>/dev/null || true
+      apt-get install -y php8.5-pgsql php8.5-sqlite3 2>/dev/null || true
+
+      # libapache2-mod-php para 8.1 (como en origen)
+      apt-get install -y libapache2-mod-php8.1 2>/dev/null || true
+
+      # PHP por defecto del sistema = 7.4
+      update-alternatives --install /usr/bin/php php /usr/bin/php7.4 74 2>/dev/null || true
+      update-alternatives --set php /usr/bin/php7.4
+
+      # ─────────────────────────────────────────
+      # 6. MÓDULOS APACHE
+      # ─────────────────────────────────────────
+      a2enmod rewrite
+      a2enmod deflate
+      a2enmod headers
+      a2enmod status
+      a2enmod negotiation
+      a2enmod autoindex
+      a2enmod setenvif
+
+      # MPM: prefork (como en origen, necesario para mod_php)
+      a2dismod mpm_event mpm_worker 2>/dev/null || true
+      a2enmod mpm_prefork
+
+      # Activar mod_php para la versión default (7.4)
+      a2dismod php5.6 php8.1 php8.2 php8.3 php8.4 php8.5 2>/dev/null || true
+      a2enmod php7.4 2>/dev/null || true
+
+      # ─────────────────────────────────────────
+      # 7. VIRTUALHOST — 000-default.conf
+      # ─────────────────────────────────────────
+      mkdir -p ${HOME_DIR}/piranha
+
+      cat > /etc/apache2/sites-available/000-default.conf << 'VHOST_EOF'
+      <VirtualHost *:80>
+          DocumentRoot /home/juan/piranha/
+          ServerName localhost
+          RewriteEngine on
+
+          RewriteCond %{REQUEST_FILENAME} !-f
+          RewriteCond %{REQUEST_URI} ^/[^/]+/
+          RewriteRule ^/([^/]*)/(.*)$ /$1/public_html/$2 [L]
+
+          <Directory /home/juan/piranha/>
+              Options FollowSymLinks
+              AllowOverride All
+              Require all granted
+          </Directory>
+
+          ErrorLog /home/juan/piranha/error.log
+      </VirtualHost>
+      VHOST_EOF
+
+      # ─────────────────────────────────────────
+      # 8. VIRTUALHOST — phpmyadmin.conf
+      # ─────────────────────────────────────────
+      cat > /etc/apache2/sites-available/phpmyadmin.conf << 'PMA_EOF'
+      <VirtualHost *:80>
+          DocumentRoot /usr/share/phpmyadmin
+          ServerName localhost
+
+          Alias /phpmyadmin /usr/share/phpmyadmin
+
+          <Directory /usr/share/phpmyadmin>
+              Options Indexes FollowSymLinks
+              AllowOverride All
+              Require all granted
+          </Directory>
+
+          ErrorLog /var/log/apache2/phpmyadmin_error.log
+      </VirtualHost>
+      PMA_EOF
+
+      a2ensite 000-default phpmyadmin
+      a2dissite default-ssl 2>/dev/null || true
+
+      # ─────────────────────────────────────────
+      # 9. ESTRUCTURA DE DIRECTORIOS
+      # ─────────────────────────────────────────
+      mkdir -p ${HOME_DIR}/piranha
+      chown -R ${USERNAME}:${USERNAME} ${HOME_DIR}/piranha
+      chmod -R 755 ${HOME_DIR}/piranha
+
+      # Crear error.log con permisos correctos
+      touch ${HOME_DIR}/piranha/error.log
+      chown ${USERNAME}:www-data ${HOME_DIR}/piranha/error.log
+      chmod 664 ${HOME_DIR}/piranha/error.log
+
+      # Permitir acceso de Apache al home del usuario
+      chmod o+x /home/${USERNAME}
+
+      # Añadir usuario al grupo www-data
+      usermod -aG www-data ${USERNAME}
+
+      # ─────────────────────────────────────────
+      # 10. COMPOSER (global)
+      # ─────────────────────────────────────────
+      EXPECTED_CHECKSUM="$(php -r 'copy("https://composer.github.io/installer.sig", "php://stdout");')"
+      php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
+      ACTUAL_CHECKSUM="$(php -r "echo hash_file('sha384', 'composer-setup.php');")"
+
+      if [ "$EXPECTED_CHECKSUM" != "$ACTUAL_CHECKSUM" ]; then
+        echo 'ERROR: composer checksum inválido' >&2
+        rm composer-setup.php
+      else
+        php composer-setup.php --quiet --install-dir=/usr/local/bin --filename=composer
+        rm composer-setup.php
+        echo "Composer instalado: $(composer --version)"
+      fi
+
+      # ─────────────────────────────────────────
+      # 11. /etc/hosts
+      # ─────────────────────────────────────────
+      cat > /etc/hosts << 'HOSTS_EOF'
+      127.0.0.1       localhost
+      127.0.1.1       juan-PC
+      ::1             ip6-localhost ip6-loopback
+      fe00::0         ip6-localnet
+      ff00::0         ip6-mcastprefix
+      ff02::1         ip6-allnodes
+      ff02::2         ip6-allrouters
+      HOSTS_EOF
+
+      # ─────────────────────────────────────────
+      # 12. CRON JOBS
+      # ─────────────────────────────────────────
+      CRON_FILE="/tmp/crontab_juan"
+      cat > "$CRON_FILE" << 'CRON_EOF'
+      ###################################
+      ### PUSH de las notas a github  ###
+      ###################################
+      00 10,15 * * * ~/push_notes.sh
+      * * * * * php ~/piranha/brayproperties.com/scripts/run.php send_mailshot >> ~/piranha/brayproperties.com/scripts/mailshot.log 2>&1
+      CRON_EOF
+      crontab -u ${USERNAME} "$CRON_FILE"
+      rm -f "$CRON_FILE"
+
+      # ─────────────────────────────────────────
+      # 13. TERMINAL Y SHELL
+      # ─────────────────────────────────────────
+
+      # ZSH como shell por defecto del usuario
+      usermod -s /usr/bin/zsh ${USERNAME}
+
+      # Oh My Zsh (instalación no interactiva como usuario)
+      su - ${USERNAME} -c 'RUNZSH=no CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"' || true
+
+      # Configurar .zshrc (theme + plugins)
+      ZSHRC="${HOME_DIR}/.zshrc"
+      if [ -f "$ZSHRC" ]; then
+        sed -i 's/^ZSH_THEME=.*/ZSH_THEME="robbyrussell"/' "$ZSHRC"
+        sed -i 's/^plugins=.*/plugins=(git docker npm composer)/' "$ZSHRC"
+      else
+        cat > "$ZSHRC" << 'ZSHRC_EOF'
+      export ZSH="$HOME/.oh-my-zsh"
+      ZSH_THEME="robbyrussell"
+      plugins=(git docker npm composer)
+      source $ZSH/oh-my-zsh.sh
+      ZSHRC_EOF
+        chown ${USERNAME}:${USERNAME} "$ZSHRC"
+      fi
+
+      # Sakura como terminal por defecto
+      update-alternatives --install /usr/bin/x-terminal-emulator x-terminal-emulator /usr/bin/sakura 50 2>/dev/null || true
+      update-alternatives --set x-terminal-emulator /usr/bin/sakura || true
+
+      # ─────────────────────────────────────────
+      # 14. REINICIAR SERVICIOS
+      # ─────────────────────────────────────────
+      systemctl daemon-reload
+      systemctl enable apache2 mysql
+      systemctl restart apache2
+      systemctl restart mysql
+
+      echo ""
+      echo "==========================================="
+      echo " ENTORNO CONFIGURADO CORRECTAMENTE"
+      echo "==========================================="
+      echo " PHP activo en Apache: 7.4"
+      echo " Versiones PHP disponibles: 7.4 8.1 8.2 8.3 8.4 8.5"
+      echo " DocumentRoot: /home/juan/piranha/"
+      echo " Composer: $(composer --version 2>/dev/null)"
+      echo " Node: $(node --version 2>/dev/null)"
+      echo ""
+      echo " PASOS MANUALES PENDIENTES:"
+      echo "  1. Copia /home/juan/piranha/ desde el PC anterior"
+      echo "  2. Configura la contraseña de MySQL root:"
+      echo "     sudo mysql -e \"ALTER USER 'root'@'localhost' IDENTIFIED WITH mysql_native_password BY 'TU_PASSWORD';\""
+      echo "  3. Importa las bases de datos desde tus backups"
+      echo "  4. Instala FortiClient manualmente si lo necesitas"
+      echo "  5. Configura credenciales de ngrok: ngrok config add-authtoken TU_TOKEN"
+      echo "==========================================="
+
+      SETUP_EOF
+
+      chmod +x /target/root/setup.sh
+
+    - curtin in-target --target=/target -- bash /root/setup.sh
+
+  user-data:
+    # Configuración adicional post-instalación
+    runcmd:
+      - echo "Instalación completada"
